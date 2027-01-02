@@ -200,6 +200,7 @@ class MeshNode:
         self.txQueue = set()
         self.txQueueAttempts = 0
         self.txQueueDropped = 0
+        self.ownWaits = []  # how long own packets waited to be sent once they were first in the Tx queue
         self.pendingTransmissions = set()
         self.nh = NextHopState()
         self.timesReceived = {}
@@ -515,13 +516,14 @@ class MeshNode:
     def wait_interruptible(self, packet):
         """Listen before talk from src/mesh/RadioLibInterface.cpp, where a received frame also acts on the running delay.
 
-        With RESUME, a frame that leaves less than a slot of the delay took this node's turn. Other nodes can be in the
-        same position, so it draws again. When the delay ends on a busy channel, the node looks again after a new delay,
-        but still resumes from the original one.
+        With RESUME and RESUME_ALL, a frame that leaves less than a slot of the delay took this node's turn. Other nodes
+        can be in the same position, so it draws again. When the delay ends on a busy channel, the node looks again after
+        a new delay, but still resumes from the original one.
         """
         if packet.cancelled:
             return
-        resume = self.conf.TX_BACKOFF == "RESUME" and packet.origTxNodeId != self.nodeid
+        resume = self.conf.TX_BACKOFF == "RESUME_ALL" or (
+            self.conf.TX_BACKOFF == "RESUME" and packet.origTxNodeId != self.nodeid)
         delay = timer = set_transmit_delay(self, packet)
         idleAtStart = self.idle_time()
         while True:
@@ -544,11 +546,14 @@ class MeshNode:
         with self.transmitter.request() as request:
             yield request
 
+            firstInQueueSince = self.env.now
             if self.conf.TX_BACKOFF == "UNINTERRUPTED":
                 yield from self.wait_uninterrupted(packet)
             else:
                 yield from self.wait_interruptible(packet)
             logger.debug(f"{self.env.now:.3f} Node {self.nodeid} ends waiting for scheduled tx")
+            if packet.origTxNodeId == self.nodeid and not packet.cancelled:
+                self.ownWaits.append(self.env.now - firstInQueueSince)
 
             # check if you received an ACK for this message in the meantime
             self.txQueue.discard(packet)

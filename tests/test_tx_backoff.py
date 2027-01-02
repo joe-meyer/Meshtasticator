@@ -83,8 +83,10 @@ class TestTxBackoff(unittest.TestCase):
         self.assertAlmostEqual(p.startTime, 1000 + p.timeOnAir + 3000)
 
     def test_resume_pauses_for_a_frame(self):
-        p = self.run_one("RESUME", [5000], [1000])
-        self.assertAlmostEqual(p.startTime, 5000 + p.timeOnAir)
+        for backoff in ("RESUME", "RESUME_ALL"):
+            with self.subTest(backoff=backoff):
+                p = self.run_one(backoff, [5000], [1000])
+                self.assertAlmostEqual(p.startTime, 5000 + p.timeOnAir)
 
     def test_resume_counts_each_of_several_frames_once(self):
         p = self.run_one("RESUME", [5000], [1000, 3000])
@@ -114,7 +116,7 @@ class TestTxBackoff(unittest.TestCase):
 
     def test_delay_that_ends_during_a_corrupt_frame_waits_for_its_end(self):
         half_slot = get_current_slot_time() / 2
-        for backoff in ("REDRAW", "RESUME"):
+        for backoff in ("REDRAW", "RESUME", "RESUME_ALL"):
             with self.subTest(backoff=backoff):
                 p = self.run_with_collision(backoff, [1000 + half_slot, 9000, 4000], overlap_after=0)
                 self.assertAlmostEqual(p.startTime, 1000 + p.timeOnAir + 4000)
@@ -138,6 +140,26 @@ class TestTxBackoff(unittest.TestCase):
         p = self.run_one("RESUME", [5000, 3000], [1000], orig=RELAY)
         self.assertAlmostEqual(p.startTime, 1000 + p.timeOnAir + 3000)
 
+    def test_resume_all_pauses_own_packets_too(self):
+        p = self.run_one("RESUME_ALL", [5000], [1000, 3000], orig=RELAY)
+        self.assertAlmostEqual(p.startTime, 5000 + 2 * p.timeOnAir)
+
+    def test_resume_all_draws_again_for_an_own_packet_with_less_than_a_slot_left(self):
+        p = self.run_one("RESUME_ALL", [1000 + get_current_slot_time() / 2, 7000, 4000], [1000], orig=RELAY)
+        self.assertAlmostEqual(p.startTime, 1000 + p.timeOnAir + 4000)
+
+    def test_wait_of_own_packets_is_recorded(self):
+        for backoff, delays, pause in (("UNINTERRUPTED", [5000], 0), ("RESUME_ALL", [5000], 1)):
+            with self.subTest(backoff=backoff):
+                sim = self.make_sim(backoff, delays + [700])
+                own = self.queue(sim, 1, orig=RELAY)
+                self.queue(sim, 2)
+                self.frame_at(sim, 1000, 100)
+                sim.env.run(until=60000)
+                waits = sim.mutated_state.nodes[RELAY].ownWaits
+                self.assertEqual(len(waits), 1)
+                self.assertAlmostEqual(waits[0], 5000 + pause * own.timeOnAir)
+
     def test_busy_channel_without_a_frame_looks_again(self):
         self.channel_active.side_effect = [True, False]
         p = self.run_one("RESUME", [1000, 700], [])
@@ -160,7 +182,7 @@ class TestTxBackoff(unittest.TestCase):
                 self.assertNotIn(duplicate, node.packets)
 
     def test_cancelled_packet_does_not_hold_up_the_next(self):
-        for backoff in ("UNINTERRUPTED", "REDRAW", "RESUME"):
+        for backoff in ("UNINTERRUPTED", "REDRAW", "RESUME", "RESUME_ALL"):
             with self.subTest(backoff=backoff):
                 sim = self.make_sim(backoff, [20000, 500], cancel_dupes=True)
                 node = sim.mutated_state.nodes[RELAY]
@@ -172,7 +194,7 @@ class TestTxBackoff(unittest.TestCase):
                 self.assertAlmostEqual(following.startTime, 1000 + following.timeOnAir + 500)
 
     def test_packet_cancelled_before_its_turn_is_skipped(self):
-        for backoff in ("UNINTERRUPTED", "REDRAW", "RESUME"):
+        for backoff in ("UNINTERRUPTED", "REDRAW", "RESUME", "RESUME_ALL"):
             with self.subTest(backoff=backoff):
                 sim = self.make_sim(backoff, [5000, 500], cancel_dupes=True)
                 node = sim.mutated_state.nodes[RELAY]

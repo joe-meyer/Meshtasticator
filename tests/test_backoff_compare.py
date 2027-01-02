@@ -29,11 +29,15 @@ class TestBackoffCompare(unittest.TestCase):
         self.assertTrue(math.isnan(row["delay"]))
         self.assertTrue(math.isnan(row["delayP90"]))
         self.assertGreater(row["txPerMsg"], 0)
+        self.assertGreater(row["ownWait"], 0)
+        self.assertGreaterEqual(row["ownWaitP99"], row["ownWait"])
 
     def test_no_messages(self):
         row = self.run_single_node(period=1e12)
         self.assertEqual(row["messages"], 0)
         self.assertTrue(math.isnan(row["txPerMsg"]))
+        self.assertTrue(math.isnan(row["ownWait"]))
+        self.assertTrue(math.isnan(row["ownWaitP99"]))
 
     def test_preset_sets_the_frequency(self):
         conf = Config()

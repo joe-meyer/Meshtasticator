@@ -4,7 +4,8 @@
 Variants:
   stock        the simulator's defaults
   redraw       the firmware today
-  resume       the proposed alternative
+  resume       the proposed alternative, for relays only
+  resume-all   the proposed alternative, for a node's own packets too
   redraw-lazy  redraw, but a queued duplicate is only dropped when its turn comes
   resume-lazy  resume, with the same late dropping
 
@@ -29,6 +30,7 @@ VARIANTS = {
     "stock": ("UNINTERRUPTED", False),
     "redraw": ("REDRAW", True),
     "resume": ("RESUME", True),
+    "resume-all": ("RESUME_ALL", True),
     "redraw-lazy": ("REDRAW", False),
     "resume-lazy": ("RESUME", False),
 }
@@ -48,11 +50,14 @@ def metrics(r):
     """The CSV columns for the results of one run, NaN where nothing was sent or received"""
     delays = np.array(r["delays"]) / 1000
     messages = r["messageSeq"]
+    own_waits = np.array([wait for n in r["nodes"] for wait in n.ownWaits]) / 1000
     return dict(
         messages=messages, sent=r["sent"],
         reachable=100 * r["reachableDeliveryRate"], queueDrop=100 * r["txQueueDropRate"],
         delay=delays.mean() if len(delays) else np.nan,
         delayP90=np.percentile(delays, 90) if len(delays) else np.nan,
+        ownWait=own_waits.mean() if len(own_waits) else np.nan,
+        ownWaitP99=np.percentile(own_waits, 99) if len(own_waits) else np.nan,
         collision=100 * r["collisionRate"], duplicate=100 * r["duplicateRate"],
         txPerMsg=r["sent"] / messages if messages else np.nan,
         channelUtil=100 * np.mean([n.airUtilization for n in r["nodes"]]) / r["simulationDuration"],
@@ -81,7 +86,7 @@ def run(job):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--variants", nargs="+", default=["stock", "redraw", "resume"], choices=VARIANTS)
+    ap.add_argument("--variants", nargs="+", default=["stock", "redraw", "resume", "resume-all"], choices=VARIANTS)
     ap.add_argument("--nodes", nargs="+", type=int, default=[30, 60, 100])
     ap.add_argument("--periods", nargs="+", type=int, default=[100, 300, 900], help="mean seconds between a node's messages")
     ap.add_argument("--reps", type=int, default=20)

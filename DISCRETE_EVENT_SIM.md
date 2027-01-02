@@ -94,6 +94,7 @@ Simplifications with respect to the firmware: fallback detection uses the first 
 * `UNINTERRUPTED` (default): nothing. The channel is only checked when the delay ends.
 * `REDRAW`: a new delay is drawn, as in the firmware.
 * `RESUME`: a relay pauses its delay during the frame and then waits out the rest. With less than one slot left it draws a new delay, and so do a node's own packets.
+* `RESUME_ALL`: as `RESUME`, but a node's own packets pause their delay too.
 
 `CANCEL_DUPES_IN_QUEUE = True` drops a queued relay as soon as enough duplicates are heard, as in the firmware. By default it stays in the Tx queue until its turn comes.
 
